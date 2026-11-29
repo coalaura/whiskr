@@ -161,16 +161,13 @@ func LoadModels() error {
 	)
 
 	for _, model := range list {
-		if model.Endpoint == nil {
-			continue
-		}
-
 		if IsBatchModel(model.Slug, model.Name) {
 			continue
 		}
 
-		canText := slices.Contains(model.OutputModalities, "text")
-		canSpeak := env.Models.TextToSpeech && slices.Contains(model.OutputModalities, "speech")
+		canText := model.Endpoint != nil && slices.Contains(model.OutputModalities, "text")
+		// TTS voices identify speech support independently of chat endpoint metadata.
+		canSpeak := env.Models.TextToSpeech && len(model.SupportedTTSVoices) > 0
 
 		if !canText && !canSpeak {
 			continue
@@ -187,10 +184,19 @@ func LoadModels() error {
 
 			benchmarks *ModelBenchmarks
 			voices     []string
+			context    ModelContext
 		)
 
-		if canSpeak && len(model.SupportedTTSVoices) > 0 {
+		if canSpeak {
 			voices = model.SupportedTTSVoices
+		}
+
+		if model.Endpoint != nil {
+			context = ModelContext{
+				Total:      model.Endpoint.ContextLength,
+				Prompt:     model.Endpoint.MaxPromptTokens,
+				Completion: model.Endpoint.MaxCompletionTokens,
+			}
 		}
 
 		if full, ok := base[model.Slug]; ok {
@@ -204,7 +210,7 @@ func LoadModels() error {
 			overrides = ParsePricingOverrides(full.Pricing.Overrides)
 
 			benchmarks = GetModelBenchmarks(full)
-		} else {
+		} else if model.Endpoint != nil && model.Endpoint.Pricing != nil {
 			input = model.Endpoint.Pricing.Prompt.Float64()
 			output = model.Endpoint.Pricing.Completion.Float64()
 
@@ -237,17 +243,15 @@ func LoadModels() error {
 
 				Overrides: overrides,
 			},
-			Context: ModelContext{
-				Total:      model.Endpoint.ContextLength,
-				Prompt:     model.Endpoint.MaxPromptTokens,
-				Completion: model.Endpoint.MaxCompletionTokens,
-			},
+			Context: context,
 
 			IsRouter:   strings.EqualFold(model.Group, "router"),
 			IsTextOnly: canText && len(model.OutputModalities) == 1,
 		}
 
-		GetModelTags(model, m)
+		if model.Endpoint != nil {
+			GetModelTags(model, m)
+		}
 
 		if model.HFSlug != nil {
 			m.HFSlug = strings.TrimSpace(*model.HFSlug)
@@ -260,20 +264,22 @@ func LoadModels() error {
 					return err
 				}
 
-				if !matched {
-					continue
-				}
+				canText = matched
 			}
+		}
 
+		if canText {
 			newModelList = append(newModelList, m)
 			newModelIDMap[m.ID] = m
 		}
 
-		if canSpeak && len(m.Voices) > 0 {
+		if canSpeak {
 			newAudioList = append(newAudioList, m)
 		}
 
-		newModelMap[slug] = m
+		if canText || canSpeak {
+			newModelMap[slug] = m
+		}
 	}
 
 	log.Printf("Loaded %d models\n", len(newModelList))
