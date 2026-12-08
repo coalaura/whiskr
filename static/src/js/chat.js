@@ -4193,6 +4193,9 @@ function applyPreference(name, value) {
 		case "theme":
 			applyTheme(value);
 			break;
+		case "provider_sorting":
+			updateProviderSorting();
+			break;
 		case "model_benchmark":
 			updateModelBenchmarkDisplay(value);
 			break;
@@ -6102,6 +6105,45 @@ $proxy.addEventListener("change", () => {
 	store("proxy", $proxy.value);
 });
 
+function providerSortValue(provider, sorting) {
+	let value;
+
+	switch (sorting) {
+		case "price":
+			// Compare the combined price of input and output tokens per million.
+			value = Number.isFinite(provider.input) && Number.isFinite(provider.output) ? provider.input + provider.output : NaN;
+
+			break;
+		case "throughput":
+			value = provider.throughput;
+
+			break;
+		case "latency":
+			value = provider.latency;
+
+			break;
+		default:
+			return 0;
+	}
+
+	if (!Number.isFinite(value) || value < 0) {
+		return Infinity;
+	}
+
+	return sorting === "throughput" ? -value : value;
+}
+
+function updateProviderSorting() {
+	if (!providerDropdown || !modelProviders.length) {
+		return;
+	}
+
+	const sorting = $providerSorting.value,
+		providers = modelProviders.toSorted((left, right) => providerSortValue(left, sorting) - providerSortValue(right, sorting));
+
+	providerDropdown.setOrder(["", ...providers.map(provider => provider.slug)]);
+}
+
 function buildProviderOption(el, provider) {
 	el.value = provider.slug;
 	el.textContent = provider.name;
@@ -6252,6 +6294,8 @@ async function loadModelProviders() {
 	$provider.parentNode.classList.toggle("none", !providers.length);
 
 	providerDropdown = dropdown($provider);
+
+	updateProviderSorting();
 
 	providerDropdown.setNote(`Native quantization: ${model.hf_slug ? "loading…" : "unknown"}`);
 

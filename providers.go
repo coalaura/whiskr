@@ -36,6 +36,7 @@ type ModelProvider struct {
 	Discount      float64                `json:"discount,omitempty"`
 	Quantization  string                 `json:"quantization,omitempty"`
 	Throughput    *float64               `json:"throughput,omitempty"`
+	Latency       *float64               `json:"latency,omitempty"`
 	Uptime        *float64               `json:"uptime,omitempty"`
 	UptimePeriod  string                 `json:"uptime_period,omitempty"`
 	Training      bool                   `json:"training"`
@@ -54,6 +55,7 @@ type ProviderGroup struct {
 	Discount         float64
 	Quantization     string
 	Throughput       *float64
+	Latency          *float64
 	Uptime           *float64
 	UptimePeriod     string
 	HaveIn           bool
@@ -143,6 +145,10 @@ func GetModelProviders(ctx context.Context, slug string) ([]ModelProvider, error
 		if group.Throughput == nil && endpoint.ThroughputLast30m != nil {
 			throughput := endpoint.ThroughputLast30m.P50
 			group.Throughput = &throughput
+		}
+
+		if group.Latency == nil && endpoint.LatencyLast30m != nil {
+			group.Latency = new(endpoint.LatencyLast30m.P50)
 		}
 
 		if group.Uptime == nil && endpoint.UptimeLast30m != nil {
@@ -239,6 +245,7 @@ func GetModelProviders(ctx context.Context, slug string) ([]ModelProvider, error
 			Discount:      group.Discount,
 			Quantization:  group.Quantization,
 			Throughput:    group.Throughput,
+			Latency:       group.Latency,
 			Uptime:        group.Uptime,
 			UptimePeriod:  group.UptimePeriod,
 			Training:      info.Training,

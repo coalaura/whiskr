@@ -1477,6 +1477,35 @@ class Dropdown {
 		this.#render();
 	}
 
+	setOrder(values) {
+		const ranks = new Map(values.map((value, index) => [value, index])),
+			compare = (left, right) => (ranks.get(left.value) ?? Infinity) - (ranks.get(right.value) ?? Infinity),
+			selected = this.#_select.value,
+			nativeOptions = Array.from(this.#_select.options).sort(compare);
+
+		this.#options.sort(compare);
+
+		for (const option of nativeOptions) {
+			this.#_select.appendChild(option);
+		}
+
+		for (const option of this.#options) {
+			if (option.all) {
+				this.#all.container.appendChild(option.el);
+			}
+
+			for (const tab of option.tabs) {
+				this.#tabData[tab]?.container.appendChild(option.clones[tab]);
+			}
+		}
+
+		if (!this.#multiple) {
+			this.#_select.value = selected;
+		}
+
+		this.sync();
+	}
+
 	setNote(text, title = "") {
 		this.#_note.textContent = text;
 		this.#_note.title = title;
