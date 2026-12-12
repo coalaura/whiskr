@@ -6,7 +6,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -129,7 +129,7 @@ jobs:
             --icon public/favicon.ico \
             --copyright "(c) 2026 coalaura" \
             --file-description "Minimal LLM chat UI using OpenRouter giving you control over your context." \
-            --file-version "${{ github.ref_name }}" \
+            --file-version "${GITHUB_REF_NAME}" \
             --arch "${{ matrix.goarch }}"
 
       - name: Build whiskr server and proxy
@@ -160,7 +160,7 @@ jobs:
             -tags release \
             -trimpath \
             -buildvcs=false \
-            -ldflags "-s -w -X 'main.Version=${{ github.ref_name }}' $LDFLAGS" \
+            -ldflags "-s -w -X 'main.Version=${GITHUB_REF_NAME}' $LDFLAGS" \
             -o "build/whiskr${EXT}" .
 
           GOOS="${{ matrix.goos }}" \
@@ -185,7 +185,7 @@ jobs:
           fi
 
           STAGE="build/stage"
-          ARCHIVE="build/whiskr_${{ github.ref_name }}_${{ matrix.goos }}_${{ matrix.goarch }}.tar.gz"
+          ARCHIVE="build/whiskr_${GITHUB_REF_NAME}_${{ matrix.goos }}_${{ matrix.goarch }}.tar.gz"
 
           rm -rf "$STAGE"
           mkdir -p "$STAGE"
@@ -277,7 +277,7 @@ jobs:
             -tags desktop,release \
             -trimpath \
             -buildvcs=false \
-            -ldflags "-s -w -X 'main.Version=${{ github.ref_name }}' -linkmode external -extldflags=-static" \
+            -ldflags "-s -w -X 'main.Version=${GITHUB_REF_NAME}' -linkmode external -extldflags=-static" \
             -o build/whiskr_desktop .
 
       - name: Build AppImage
@@ -290,7 +290,7 @@ jobs:
 
           APPDIR="$PWD/build/Whiskr.AppDir"
           APPROOT="$APPDIR/usr/lib/whiskr"
-          OUTPUT="$PWD/build/whiskr_${{ github.ref_name }}_linux_${{ matrix.goarch }}.AppImage"
+          OUTPUT="$PWD/build/whiskr_${GITHUB_REF_NAME}_linux_${{ matrix.goarch }}.AppImage"
 
           rm -rf "$APPDIR"
           mkdir -p \
@@ -328,7 +328,7 @@ jobs:
           Terminal=false
           Categories=Network;Utility;
           StartupNotify=true
-          X-AppImage-Version=${{ github.ref_name }}
+          X-AppImage-Version=${GITHUB_REF_NAME}
           DESKTOP_FILE
 
           cp "$APPDIR/whiskr.desktop" \
@@ -472,7 +472,7 @@ jobs:
             --icon public/favicon.ico \
             --copyright "(c) 2026 coalaura" \
             --file-description "Minimal LLM chat UI using OpenRouter giving you control over your context." \
-            --file-version "${{ github.ref_name }}" \
+            --file-version "${GITHUB_REF_NAME}" \
             --arch "${{ matrix.goarch }}"
 
       - name: Build desktop binary
@@ -492,7 +492,7 @@ jobs:
             -tags desktop,release \
             -trimpath \
             -buildvcs=false \
-            -ldflags "-s -w -X 'main.Version=${{ github.ref_name }}' -H=windowsgui -linkmode=external -extldflags=-Wl,--subsystem,windows" \
+            -ldflags "-s -w -X 'main.Version=${GITHUB_REF_NAME}' -H=windowsgui -linkmode=external -extldflags=-Wl,--subsystem,windows" \
             -o build/whiskr_desktop.exe .
 
       - name: Verify Windows GUI subsystem
@@ -615,7 +615,7 @@ jobs:
           ArchitecturesInstallIn64BitMode=${{ matrix.inno_mode }}
           MinVersion=10.0.17763
           OutputDir={#RepoRoot}\build\installer
-          OutputBaseFilename=whiskr_${{ github.ref_name }}_windows_${{ matrix.goarch }}_setup
+          OutputBaseFilename=whiskr_${GITHUB_REF_NAME}_windows_${{ matrix.goarch }}_setup
           SetupIconFile={#RepoRoot}\public\favicon.ico
           UninstallDisplayIcon={app}\{#MyAppExeName}
           Compression=lzma2
@@ -731,15 +731,6 @@ jobs:
     needs: frontend
     runs-on: macos-15
 
-    env:
-      MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-      MACOS_APPLICATION_IDENTITY: ${{ secrets.MACOS_APPLICATION_IDENTITY }}
-      MACOS_INSTALLER_IDENTITY: ${{ secrets.MACOS_INSTALLER_IDENTITY }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -791,7 +782,7 @@ jobs:
               -tags desktop,release \
               -trimpath \
               -buildvcs=false \
-              -ldflags "-s -w -X 'main.Version=${{ github.ref_name }}'" \
+              -ldflags "-s -w -X 'main.Version=${GITHUB_REF_NAME}'" \
               -o "$output" .
           }
 
@@ -1009,6 +1000,9 @@ jobs:
             -o "$RESOURCES/AppIcon.icns"
 
       - name: Configure macOS signing certificate
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
@@ -1064,12 +1058,11 @@ jobs:
             -d user \
             -s "$KEYCHAIN_PATH"
 
-          {
-            echo "WHISKR_KEYCHAIN=$KEYCHAIN_PATH"
-            echo "WHISKR_KEYCHAIN_PASSWORD=$KEYCHAIN_PASSWORD"
-          } >> "$GITHUB_ENV"
+          echo "WHISKR_KEYCHAIN=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
 
       - name: Sign macOS application
+        env:
+          MACOS_APPLICATION_IDENTITY: ${{ secrets.MACOS_APPLICATION_IDENTITY }}
         shell: bash
         run: |
           set -euxo pipefail
@@ -1120,12 +1113,14 @@ jobs:
             "$APP"
 
       - name: Build macOS installer
+        env:
+          MACOS_INSTALLER_IDENTITY: ${{ secrets.MACOS_INSTALLER_IDENTITY }}
         shell: bash
         run: |
           set -euxo pipefail
 
           VERSION="${GITHUB_REF_NAME#v}"
-          OUTPUT="$PWD/build/whiskr_${{ github.ref_name }}_darwin_universal.pkg"
+          OUTPUT="$PWD/build/whiskr_${GITHUB_REF_NAME}_darwin_universal.pkg"
           PKGROOT="$PWD/build/pkgroot"
           SCRIPTS="$PWD/build/pkg-scripts"
           COMPONENT="$PWD/build/whiskr-component.pkg"
@@ -1190,11 +1185,17 @@ jobs:
           test -f "$OUTPUT"
 
       - name: Optionally notarize macOS installer
+        env:
+          MACOS_APPLICATION_IDENTITY: ${{ secrets.MACOS_APPLICATION_IDENTITY }}
+          MACOS_INSTALLER_IDENTITY: ${{ secrets.MACOS_INSTALLER_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         shell: bash
         run: |
           set -euo pipefail
 
-          OUTPUT="$PWD/build/whiskr_${{ github.ref_name }}_darwin_universal.pkg"
+          OUTPUT="$PWD/build/whiskr_${GITHUB_REF_NAME}_darwin_universal.pkg"
 
           if [[ -z "$MACOS_APPLICATION_IDENTITY" || \
                 -z "$MACOS_INSTALLER_IDENTITY" || \
@@ -1222,6 +1223,8 @@ jobs:
           if-no-files-found: error
 
   release:
+    permissions:
+      contents: write
     name: Publish GitHub release
     needs:
       - server
@@ -1272,22 +1275,22 @@ jobs:
           # Four server archives.
           copy_release_files \
             4 \
-            "whiskr_${{ github.ref_name }}_*.tar.gz"
+            "whiskr_${GITHUB_REF_NAME}_*.tar.gz"
 
           # Two Linux desktop installers: amd64 and arm64.
           copy_release_files \
             2 \
-            "whiskr_${{ github.ref_name }}_linux_*.AppImage"
+            "whiskr_${GITHUB_REF_NAME}_linux_*.AppImage"
 
           # Two Windows desktop installers: amd64 and arm64.
           copy_release_files \
             2 \
-            "whiskr_${{ github.ref_name }}_windows_*_setup.exe"
+            "whiskr_${GITHUB_REF_NAME}_windows_*_setup.exe"
 
           # One universal macOS desktop installer.
           copy_release_files \
             1 \
-            "whiskr_${{ github.ref_name }}_darwin_universal.pkg"
+            "whiskr_${GITHUB_REF_NAME}_darwin_universal.pkg"
 
           echo "Release contents:"
           ls -lah dist
