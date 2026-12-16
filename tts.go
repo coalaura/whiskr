@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"io"
@@ -9,7 +10,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/coalaura/openingrouter"
 )
@@ -88,31 +88,12 @@ func HandleTTS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := r.Context()
+	startStream(w, r, func(ctx context.Context, stream *Stream) {
+		generateSpeech(ctx, stream, proxy, req)
+	})
+}
 
-	stream, err := NewStream(w, ctx)
-	if err != nil {
-		RespondJson(w, http.StatusBadRequest, map[string]any{
-			"error": err.Error(),
-		})
-
-		return
-	}
-
-	go func() {
-		ticker := time.NewTicker(5 * time.Second)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				stream.WriteChunk(NewChunk(ChunkAlive, nil))
-			}
-		}
-	}()
-
+func generateSpeech(ctx context.Context, stream *Stream, proxy *EnvProxy, req TTSRequest) {
 	client := OpenRouterClient(proxy)
 
 	speechReq := openingrouter.SpeechRequest{

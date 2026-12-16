@@ -1,7 +1,7 @@
 import "../css/chat.css";
 
 import morphdom from "morphdom";
-import { unpack } from "msgpackr";
+import { Unpackr } from "msgpackr";
 import { getDataUrlAspectRatio, getDataUrlDimensions } from "./binary.js";
 import { parseDateTime } from "./date.js";
 import { dropdown } from "./dropdown.js";
@@ -39,6 +39,12 @@ import { connectDB, load, onChange, refresh, store } from "./storage.js";
 import "./youtube-play.js";
 import youtubePlayScript from "./youtube-play.js?raw";
 
+// Go sends counters as int64. BigInt values cannot be saved in the JSON reload checkpoint.
+const streamDecoder = new Unpackr({
+	useRecords: false,
+	int64AsType: "number",
+});
+
 const ChunkType = {
 	0: "start",
 	1: "id",
@@ -54,6 +60,7 @@ const ChunkType = {
 	11: "audio",
 	12: "retry",
 	13: "cost_limit",
+	14: "done",
 };
 
 const $version = document.getElementById("version"),
@@ -3292,34 +3299,101 @@ async function json(url) {
 	}
 }
 
-async function stream(url, options, callback) {
-	let aborted;
+async function streamReader(response) {
+	if (!response.ok) {
+		const err = await response.json().catch(() => null);
 
-	try {
-		const response = await fetch(url, options);
-
-		if (!response.ok) {
-			const err = await response.json();
-
-			if (err?.error === "unauthorized") {
-				showLogin();
-			}
-
-			throw new Error(err?.error || response.statusText);
+		if (err?.error === "unauthorized") {
+			showLogin();
 		}
 
-		const reader = response.body.getReader();
+		throw new Error(err?.error || (response.status === 410 ? "Stream expired." : response.statusText));
+	}
 
-		let buffer = new Uint8Array();
+	return response.body.getReader();
+}
+
+async function resumeStream(token, offset, deadline, signal) {
+	while (Date.now() < deadline) {
+		signal?.throwIfAborted();
+
+		const controller = new AbortController(),
+			timeout = setTimeout(() => controller.abort(), Math.min(3000, deadline - Date.now()));
+
+		try {
+			const response = await fetch("/-/stream", {
+				cache: "no-store",
+				headers: {
+					"X-Stream-Token": token,
+					"X-Stream-Offset": String(offset),
+				},
+				signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
+			});
+
+			if (response.status < 500) {
+				return streamReader(response);
+			}
+		} catch {
+			signal?.throwIfAborted();
+		} finally {
+			clearTimeout(timeout);
+		}
+
+		await new Promise(resolve => setTimeout(resolve, 500));
+	}
+
+	throw new Error("Could not reconnect to the stream.");
+}
+
+async function stream(url, options, callback, cursor = { offset: 0 }) {
+	let reader, aborted, completed;
+
+	try {
+		if (cursor.token) {
+			reader = await resumeStream(cursor.token, cursor.offset, Date.now() + 15000, options.signal);
+		} else {
+			const response = await fetch(url, options);
+
+			reader = await streamReader(response);
+			cursor.token = response.headers.get("X-Stream-Token");
+		}
+
+		const token = cursor.token;
+
+		let deadline = 0,
+			buffer = new Uint8Array();
 
 		while (true) {
-			const { value, done } = await reader.read();
+			let result;
 
-			if (done) {
-				break;
+			// Two missed heartbeats can mean a dead connection with no read error.
+			const idle = token && setTimeout(() => reader.cancel().catch(() => { }), 10000);
+
+			try {
+				result = await reader.read();
+			} catch (err) {
+				if (!token || options.signal?.aborted) {
+					throw err;
+				}
+			} finally {
+				clearTimeout(idle);
 			}
 
-			const read = new Uint8Array(buffer.length + value.length);
+			if (!result || result.done) {
+				if (!token) {
+					return;
+				}
+
+				// Only complete frames count. Replay any partial frame from its start.
+				deadline ||= Date.now() + 15000;
+				reader = await resumeStream(token, cursor.offset, deadline, options.signal);
+				buffer = new Uint8Array();
+
+				continue;
+			}
+
+			const value = result.value,
+				read = new Uint8Array(buffer.length + value.length);
 
 			read.set(buffer);
 			read.set(value, buffer.length);
@@ -3330,35 +3404,41 @@ async function stream(url, options, callback) {
 				const type = ChunkType[buffer[0]],
 					length = buffer[1] | (buffer[2] << 8) | (buffer[3] << 16) | (buffer[4] << 24);
 
-				if (!type) {
-					console.warn("bad chunk type", type);
+				if (buffer.length < 5 + length) {
+					break;
+				}
 
-					buffer = buffer.slice(5 + length);
+				deadline = 0;
 
+				if (type === "done") {
+					completed = true;
+
+					return;
+				}
+
+				const packed = buffer.subarray(5, 5 + length);
+
+				buffer = buffer.subarray(5 + length);
+
+				if (type === "alive") {
 					continue;
 				}
 
-				if (buffer.length < 5 + length) {
-					break;
+				cursor.offset++;
+
+				if (!type) {
+					continue;
 				}
 
 				let data;
 
 				if (length > 0) {
-					const packed = buffer.slice(5, 5 + length);
-
 					try {
-						data = unpack(packed);
+						data = streamDecoder.unpack(packed);
 					} catch (err) {
 						console.warn("bad chunk data", packed);
 						console.warn(err);
 					}
-				}
-
-				buffer = buffer.slice(5 + length);
-
-				if (type === "alive") {
-					continue; // we are still alive
 				}
 
 				callback({
@@ -3368,7 +3448,7 @@ async function stream(url, options, callback) {
 			}
 		}
 	} catch (err) {
-		if (err.name === "AbortError") {
+		if (options.signal?.aborted || err.name === "AbortError") {
 			aborted = true;
 
 			return;
@@ -3381,6 +3461,17 @@ async function stream(url, options, callback) {
 			data: err.message,
 		});
 	} finally {
+		if (cursor.detached) {
+			return;
+		}
+
+		if (cursor.token && (completed || options.signal?.aborted)) {
+			fetch("/-/stream", {
+				method: "DELETE",
+				headers: { "X-Stream-Token": cursor.token },
+			}).catch(() => { });
+		}
+
 		callback(aborted ? "aborted" : "done");
 	}
 }
@@ -3608,24 +3699,31 @@ async function generate(cancel = false, noPush = false) {
 
 	resetCostPause();
 
+	const base = messages.length;
+
 	if (!noPush) {
 		pushMessage();
 	}
 
-	const controller = new AbortController();
+	return runGeneration(base);
+}
+
+async function runGeneration(base, resume) {
+	const controller = new AbortController(),
+		cursor = resume?.cursor || { offset: 0 };
 
 	$chat.classList.add("completing");
 
 	const hasUser = !!messages.find(msg => msg.isUser()),
 		hasAssistant = !!messages.find(msg => msg.isAssistant());
 
-	let message = new Message({ role: "assistant" });
+	let message = resume?.betweenIterations ? null : new Message(resume?.partial || { role: "assistant" });
 
-	message.setState("preparing");
+	message?.setState("preparing");
 
 	setGenerationState("waiting");
 
-	let stopTimeout, timeInterval, started, receivedReasoning, receivedCompletion, hasContent, hasError;
+	let stopTimeout, timeInterval, started, iteration, receivedReasoning, receivedCompletion, hasContent, hasError;
 
 	function startLoadingTimeout() {
 		stopTimeout?.();
@@ -3687,12 +3785,13 @@ async function generate(cancel = false, noPush = false) {
 		message = null;
 	}
 
-	function start(data) {
+	function start(data, since = Date.now()) {
 		if (started) {
 			finish();
 		}
 
-		started = Date.now();
+		started = since;
+		iteration = data;
 		hasContent = false;
 
 		setGenerationState("waiting");
@@ -3754,10 +3853,10 @@ async function generate(cancel = false, noPush = false) {
 		}
 	};
 
-	let body;
+	let body = resume?.request;
 
 	try {
-		body = await buildRequest(true);
+		body ??= await buildRequest(true);
 	} catch (err) {
 		if (aborted) {
 			return;
@@ -3775,9 +3874,54 @@ async function generate(cancel = false, noPush = false) {
 		return;
 	}
 
-	if (!chatTitle || (hasUser && !hasAssistant)) {
+	if (resume?.started) {
+		start(resume.iteration, resume.started);
+
+		receivedReasoning = !!resume.partial?.reasoning;
+		receivedCompletion = !!(resume.partial?.text || resume.partial?.images || resume.partial?.tool);
+		hasContent = !message.isEmpty();
+		hasError = !!resume.partial?.error;
+	}
+
+	if (!resume && (!chatTitle || (hasUser && !hasAssistant))) {
 		refreshTitle();
 	}
+
+	// Chat saves are debounced. Keep the pending turn and its exact frame cursor together.
+	function checkpoint(event) {
+		if (event.persisted || !cursor.token) {
+			return;
+		}
+
+		const turn = messages.slice(base, message ? -1 : undefined);
+
+		try {
+			sessionStorage.setItem("whiskr-stream", JSON.stringify({
+				session: sessionID,
+				expires: Date.now() + 15000,
+				cursor: cursor,
+				request: {
+					model: body.model,
+					provider_pin: body.provider_pin,
+				},
+				base: base,
+				turn: turn.map(msg => msg.getData(true)).filter(Boolean),
+				partial: message?.getData(true),
+				betweenIterations: !message,
+				started: started,
+				iteration: iteration,
+			}));
+		} catch {
+			// Storage may be disabled or full.
+		}
+
+		cursor.detached = true;
+		controller.abort();
+	}
+
+	window.addEventListener("pagehide", checkpoint, { signal: controller.signal });
+
+	warnOnExit(controller.signal);
 
 	stream(
 		"/-/chat",
@@ -3786,7 +3930,7 @@ async function generate(cancel = false, noPush = false) {
 			headers: {
 				"Content-Type": "application/json",
 			},
-			body: JSON.stringify(body),
+			body: resume ? undefined : JSON.stringify(body),
 			signal: controller.signal,
 		},
 		chunk => {
@@ -3918,18 +4062,58 @@ async function generate(cancel = false, noPush = false) {
 			}
 
 			startLoadingTimeout();
-		}
+		},
+		cursor
 	);
 }
 
-window.addEventListener("beforeunload", event => {
-	if (!$chat.classList.contains("completing")) {
-		return;
-	}
+function warnOnExit(signal) {
+	const listeners = { signal: signal };
 
-	event.preventDefault();
-	event.returnValue = "";
-});
+	let leaving = false;
+
+	window.navigation?.addEventListener("navigate", event => {
+		leaving = !event.destination.sameDocument && event.navigationType !== "reload";
+	}, listeners);
+
+	window.addEventListener("keydown", event => {
+		leaving = ((event.ctrlKey || event.metaKey) && event.code === "KeyW") || (event.altKey && event.key === "F4");
+
+		if (leaving) {
+			setTimeout(() => {
+				leaving = false;
+			}, 1000);
+		}
+	}, listeners);
+
+	window.addEventListener("beforeunload", event => {
+		// A toolbar reload can look identical to a tab close. Only warn on a known exit.
+		if (leaving) {
+			leaving = false;
+
+			event.preventDefault();
+			event.returnValue = "";
+		}
+	}, listeners);
+}
+
+function takeStream() {
+	try {
+		const saved = sessionStorage.getItem("whiskr-stream");
+
+		sessionStorage.removeItem("whiskr-stream");
+
+		if (saved && performance.getEntriesByType("navigation")[0]?.type === "reload") {
+			const resume = JSON.parse(saved);
+
+			if (resume.cursor?.token && resume.session === load("session-id") && resume.expires > Date.now()) {
+				return resume;
+			}
+		}
+	} catch {
+		// A missing checkpoint falls back to the last saved chat.
+	}
+}
 
 let titleController;
 
@@ -4829,7 +5013,7 @@ function clearMessages() {
 	updateChatTokens();
 }
 
-function restore() {
+function restore(resume) {
 	const resizedHeight = load("resized");
 
 	if (resizedHeight) {
@@ -4924,7 +5108,10 @@ function restore() {
 
 	setAutoScrolling(!!load("scrolling"));
 
-	load("messages", []).forEach(message => {
+	const history = load("messages", []),
+		saved = resume ? history.slice(0, resume.base).concat(resume.turn) : history;
+
+	saved.forEach(message => {
 		new Message(message);
 	});
 
@@ -4932,7 +5119,7 @@ function restore() {
 	chatFilename = load("file");
 	sessionID = importSessionID(load("session-id")) || createSessionID();
 
-	store("session-id", sessionID);
+	store("session-id", sessionID, true);
 
 	updateTitle();
 
@@ -5344,7 +5531,7 @@ function createSessionID() {
 function resetSessionID() {
 	sessionID = createSessionID();
 
-	store("session-id", sessionID);
+	store("session-id", sessionID, true);
 }
 
 function importBoolean(value, fallback = false) {
@@ -6991,7 +7178,13 @@ exportRolesDropdown = dropdown($exportRoles);
 setupSettingsIndicators();
 
 loadData().then(() => {
-	restore();
+	const resume = takeStream();
+
+	restore(resume);
+
+	if (resume) {
+		runGeneration(resume.base, resume);
+	}
 
 	document.body.classList.remove("loading");
 

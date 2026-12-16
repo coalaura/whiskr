@@ -171,6 +171,8 @@ func main() {
 		gr.Post("/-/title", HandleTitle)
 
 		gr.Post("/-/chat", HandleChat(tokenizer))
+		gr.Get("/-/stream", HandleStream)
+		gr.Delete("/-/stream", HandleStream)
 		gr.Post("/-/dump", HandleDump)
 
 		gr.Post("/-/tokenize", HandleTokenize(tokenizer))

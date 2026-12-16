@@ -567,43 +567,19 @@ func HandleChat(tokenizer *Tokenizer) http.HandlerFunc {
 			return
 		}
 
-		debug("preparing stream")
+		startStream(w, r, chatCompletion(tokenizer, raw, request))
+	}
+}
 
-		ctx := r.Context()
-
-		response, err := NewStream(w, ctx)
-		if err != nil {
-			RespondJson(w, http.StatusBadRequest, map[string]any{
-				"error": err.Error(),
-			})
-
-			return
-		}
-
-		debug("handling request")
-
-		go func() {
-			ticker := time.NewTicker(5 * time.Second)
-			defer ticker.Stop()
-
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					response.WriteChunk(NewChunk(ChunkAlive, nil))
-				}
-			}
-		}()
-
+func chatCompletion(tokenizer *Tokenizer, raw *ChatRequest, request *openingrouter.ChatCompletionRequest) func(context.Context, *Stream) {
+	return func(ctx context.Context, response *Stream) {
 		for iteration := range raw.Iterations {
 			debug("iteration %d of %d", iteration+1, raw.Iterations)
 
 			hasToolMessage := raw.AddToolPrompt(request, iteration)
 
 			if iteration > 0 {
-				username, _ := settingsUsername(r)
-				limit := settings.CostLimit(username)
+				limit := settings.CostLimit(response.username)
 
 				cost, err := EstimateContextCost(ctx, request, raw.ProviderPin, tokenizer)
 				if err != nil {
