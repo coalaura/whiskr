@@ -1917,42 +1917,57 @@ class Message {
 		}
 
 		if (!only || only === "statistics" || only === "tool") {
-			let html = "";
+			const statistics = this.#_statistics;
+
+			statistics.replaceChildren();
+
+			this.#_message.classList.toggle("has-statistics", !!this.#statistics);
 
 			if (this.#statistics) {
 				const { provider, model, input, output, cost, cached, cache_write: cacheWrite } = this.#statistics,
-					cacheDetails = [
+					extraCost = this.#tool?.cost || 0;
+
+				if (provider) {
+					const label = make("div", "provider");
+
+					label.textContent = `${provider} (${model.split("/").pop()})`;
+					statistics.append(label);
+				}
+
+				const tokens = make("div", "tokens"),
+					inputTokens = make("div", "input"),
+					outputTokens = make("div", "output"),
+					totalTokens = make("div", "total");
+
+				inputTokens.textContent = formatNumber(input);
+				outputTokens.textContent = formatNumber(output);
+				totalTokens.textContent = `${formatNumber(input + output)}t`;
+
+				tokens.append(inputTokens, " + ", outputTokens, " = ", totalTokens);
+				statistics.append(tokens);
+
+				if (cached || cacheWrite) {
+					const cache = make("div", "cache");
+
+					cache.textContent = [
 						cached ? `${formatNumber(cached)}t R` : "",
 						cacheWrite ? `${formatNumber(cacheWrite)}t W` : "",
-					].filter(Boolean).join(" + "),
-					cacheLabel = [
+					].filter(Boolean).join(" + ");
+
+					cache.ariaLabel = [
 						cached ? `${formatNumber(cached)} cached tokens read` : "",
 						cacheWrite ? `${formatNumber(cacheWrite)} cache tokens written` : "",
 					].filter(Boolean).join(", ");
 
-				let extraCost = 0;
-
-				if (this.#tool?.cost) {
-					extraCost = this.#tool.cost;
+					statistics.append(cache);
 				}
 
-				html = [
-					provider ? `<div class="provider">${provider} (${model.split("/").pop()})</div>` : "",
-					`<div class="tokens">
-						<div class="input">${formatNumber(input)}</div>
-						+
-						<div class="output">${formatNumber(output)}</div>
-						=
-						<div class="total">${formatNumber(input + output)}t</div>
-					</div>`,
-					cacheDetails ? `<div class="cache" aria-label="${cacheLabel}">${cacheDetails}</div>` : "",
-					`<div class="cost">${formatMoney(cost)} ${extraCost ? `+ ${formatMoney(extraCost)} = ${formatMoney(cost + extraCost)}` : ""}</div>`,
-				].join("");
+				const price = make("div", "cost");
+
+				price.textContent = extraCost ? `${formatMoney(cost)} + ${formatMoney(extraCost)} = ${formatMoney(cost + extraCost)}` : formatMoney(cost);
+
+				statistics.append(price);
 			}
-
-			this.#_statistics.innerHTML = html;
-
-			this.#_message.classList.toggle("has-statistics", !!html);
 		}
 
 		if (!only || only === "time") {
@@ -5587,6 +5602,14 @@ function importContent(content) {
 		.slice(0, 4 * 1024 * 1024);
 }
 
+function importTokenCount(value) {
+	return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function importMetric(value) {
+	return Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
 function importMessage(message) {
 	if (!message || typeof message !== "object") {
 		return null;
@@ -5604,7 +5627,46 @@ function importMessage(message) {
 	}
 
 	const data = { role: role, text: text },
+		statistics = message.statistics,
 		tool = message.tool || message.tool_calls?.[0];
+
+	if (statistics && typeof statistics === "object" && !Array.isArray(statistics)) {
+		data.statistics = {
+			provider: importString(statistics.provider, "", 256),
+			model: importString(statistics.model, "", 256),
+			cost: importMetric(statistics.cost) ?? 0,
+			input: importTokenCount(statistics.input) ?? 0,
+			output: importTokenCount(statistics.output) ?? 0,
+			reasoning: importTokenCount(statistics.reasoning) ?? 0,
+			cached: importTokenCount(statistics.cached) ?? 0,
+			cache_write: importTokenCount(statistics.cache_write) ?? 0,
+		};
+	}
+
+	if (message.tokens) {
+		data.tokens = importTokenCount(message.tokens);
+		data.textTokens = importTokenCount(message.textTokens);
+		data.toolTokens = importTokenCount(message.toolTokens);
+		data.reasoningTokens = importTokenCount(message.reasoningTokens);
+	}
+
+	if (message.time) {
+		data.time = importMetric(message.time);
+		data.ttfr = importMetric(message.ttfr);
+		data.ttft = importMetric(message.ttft);
+	}
+
+	if (message.iteration) {
+		data.iteration = importString(message.iteration, "", 32);
+	}
+
+	if (message.reasoning) {
+		data.reasoning = importString(message.reasoning);
+
+		if (message.reasoningType) {
+			data.reasoningType = importString(message.reasoningType, "", 128);
+		}
+	}
 
 	if (tool && typeof tool === "object") {
 		const functionCall = tool.function && typeof tool.function === "object" ? tool.function : tool,
@@ -5616,6 +5678,7 @@ function importMessage(message) {
 				name: name,
 				args: importString(functionCall.arguments ?? functionCall.args),
 				result: importString(tool.result),
+				cost: importMetric(tool.cost),
 				done: importBoolean(tool.done),
 				invalid: importBoolean(tool.invalid),
 			};
@@ -5628,6 +5691,7 @@ function importMessage(message) {
 			.map(file => ({
 				name: importString(file.name, "Attachment", 512),
 				content: importString(file.content, "", 4 * 1024 * 1024),
+				tokens: importTokenCount(file.tokens),
 			}))
 			.filter(file => file.content);
 	}
@@ -5642,7 +5706,7 @@ function importMessage(message) {
 			.slice(0, 32);
 	}
 
-	if (!data.text && !data.files?.length && !data.images?.length && !data.tool) {
+	if (!data.text && !data.reasoning && !data.files?.length && !data.images?.length && !data.tool) {
 		return null;
 	}
 
