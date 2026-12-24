@@ -13,17 +13,22 @@ Group=whiskr
 WorkingDirectory=/var/wskr.sh
 ExecStart=/var/wskr.sh/whiskr
 
-StandardOutput=append:/var/wskr.sh/logs/whiskr.log
-StandardError=append:/var/wskr.sh/logs/whiskr.log
+StandardOutput=journal
+StandardError=journal
 StandardInput=null
 
 # Filesystem Sandboxing
 ProtectSystem=strict
-ReadWritePaths=/var/wskr.sh
+ReadOnlyPaths=/var/wskr.sh
+ReadWritePaths=/var/wskr.sh/data
+NoExecPaths=/var/wskr.sh/data
+ReadWritePaths=/var/wskr.sh/config.yml
+NoExecPaths=/var/wskr.sh/config.yml
+NoExecPaths=/tmp /var/tmp -/dev/shm
 ProtectHome=yes
 PrivateTmp=yes
 PrivateMounts=yes
-UMask=0022
+UMask=0077
 
 # Kernel & Hardware Protection
 PrivateDevices=yes
@@ -40,7 +45,6 @@ ProtectProc=invisible
 ProcSubset=pid
 LockPersonality=yes
 ProtectHostname=yes
-UtmpMode=no
 NoNewPrivileges=yes
 PrivateIPC=yes
 PrivateUsers=no
@@ -61,13 +65,13 @@ PrivateNetwork=no
 # Syscall Filtering
 CapabilityBoundingSet=
 SystemCallErrorNumber=EPERM
-SystemCallFilter=~@clock @cpu-emulation @debug @module @mount @obsolete @reboot @swap @resources @raw-io @privileged @keyring @pkey @memlock
-InaccessiblePaths=-/bin -/usr/bin -/sbin -/usr/sbin -/usr/local/bin
+SystemCallFilter=~@clock @cpu-emulation @debug @module @mount @obsolete @reboot @swap @resources @raw-io @privileged @keyring @pkey @memlock memfd_create
+NoExecPaths=-/bin -/usr/bin -/sbin -/usr/sbin -/usr/local/bin
+ExecPaths=/var/wskr.sh/whiskr
 
 # Restart & Runtime
-Restart=always
+Restart=on-failure
 RestartSec=3
-RuntimeMaxSec=5d
 
 # Defaults
 LimitCORE=0

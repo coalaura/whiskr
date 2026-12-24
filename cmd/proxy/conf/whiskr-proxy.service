@@ -7,23 +7,26 @@ StartLimitIntervalSec=60
 
 [Service]
 Type=simple
-User=whiskr_proxy
-Group=whiskr_proxy
+User=whiskr-proxy
+Group=whiskr-proxy
 
 WorkingDirectory=/var/proxy.example.com
-ExecStart=/var/proxy.example.com/whiskr_proxy
+ExecStart=/var/proxy.example.com/whiskr-proxy
 
-StandardOutput=append:/var/proxy.example.com/logs/whiskr_proxy.log
-StandardError=append:/var/proxy.example.com/logs/whiskr_proxy.log
+StandardOutput=journal
+StandardError=journal
 StandardInput=null
 
 # Filesystem Sandboxing
 ProtectSystem=strict
-ReadWritePaths=/var/proxy.example.com
+ReadOnlyPaths=/var/proxy.example.com
+ReadWritePaths=/var/proxy.example.com/config.yml
+NoExecPaths=/var/proxy.example.com/config.yml
+NoExecPaths=/tmp /var/tmp -/dev/shm
 ProtectHome=yes
 PrivateTmp=yes
 PrivateMounts=yes
-UMask=0022
+UMask=0077
 
 # Kernel & Hardware Protection
 PrivateDevices=yes
@@ -40,7 +43,6 @@ ProtectProc=invisible
 ProcSubset=pid
 LockPersonality=yes
 ProtectHostname=yes
-UtmpMode=no
 NoNewPrivileges=yes
 PrivateIPC=yes
 PrivateUsers=no
@@ -61,13 +63,13 @@ PrivateNetwork=no
 # Syscall Filtering
 CapabilityBoundingSet=
 SystemCallErrorNumber=EPERM
-SystemCallFilter=~@clock @cpu-emulation @debug @module @mount @obsolete @reboot @swap @resources @raw-io @privileged @keyring @pkey @memlock
-InaccessiblePaths=-/bin -/usr/bin -/sbin -/usr/sbin -/usr/local/bin
+SystemCallFilter=~@clock @cpu-emulation @debug @module @mount @obsolete @reboot @swap @resources @raw-io @privileged @keyring @pkey @memlock memfd_create
+NoExecPaths=-/bin -/usr/bin -/sbin -/usr/sbin -/usr/local/bin
+ExecPaths=/var/proxy.example.com/whiskr-proxy
 
 # Restart & Runtime
-Restart=always
+Restart=on-failure
 RestartSec=3
-RuntimeMaxSec=5d
 
 # Defaults
 LimitCORE=0
