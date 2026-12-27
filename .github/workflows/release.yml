@@ -335,30 +335,13 @@ jobs:
             "$APPDIR/usr/share/applications/whiskr.desktop"
 
           python3 - \
-            public/favicon.ico \
+            public/logo.png \
             "$APPDIR/whiskr.png" <<'PY'
-          from pathlib import Path
           from PIL import Image
           import sys
 
-          source = Path(sys.argv[1])
-          destination = Path(sys.argv[2])
-
-          with Image.open(source) as icon:
-              if hasattr(icon, "ico"):
-                  sizes = icon.ico.sizes()
-                  largest = max(sizes, key=lambda size: size[0] * size[1])
-                  image = icon.ico.getimage(largest).convert("RGBA")
-              else:
-                  image = icon.convert("RGBA")
-
-          image.thumbnail((256, 256), Image.Resampling.LANCZOS)
-
-          canvas = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
-          x = (256 - image.width) // 2
-          y = (256 - image.height) // 2
-          canvas.alpha_composite(image, (x, y))
-          canvas.save(destination)
+          with Image.open(sys.argv[1]) as logo:
+              logo.resize((256, 256), Image.Resampling.LANCZOS).save(sys.argv[2])
           PY
 
           cp "$APPDIR/whiskr.png" \
@@ -966,19 +949,13 @@ jobs:
 
           mkdir -p build/AppIcon.iconset
 
-          sips \
-            -s format png \
-            public/favicon.ico \
-            --out build/AppIcon-source.png \
-            >/dev/null
-
           create_icon() {
             local pixels="$1"
             local name="$2"
 
             sips \
               -z "$pixels" "$pixels" \
-              build/AppIcon-source.png \
+              public/logo.png \
               --out "build/AppIcon.iconset/$name" \
               >/dev/null
           }

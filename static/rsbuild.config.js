@@ -10,6 +10,7 @@ export default defineConfig(({ command }) => {
 		},
 		html: {
 			template: "./src/index.html",
+			favicon: "./public/logo.svg",
 			minify: isProd,
 		},
 		source: {

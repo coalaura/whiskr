@@ -71,6 +71,7 @@ function drawFavicon(state) {
 	const color = states[state];
 
 	if (!color) {
+		faviconLink.type = "image/svg+xml";
 		faviconLink.href = originalFavicon;
 
 		return;
@@ -109,6 +110,7 @@ function drawFavicon(state) {
 		ctx.fill();
 	}
 
+	faviconLink.type = "image/png";
 	faviconLink.href = canvas.toDataURL("image/png");
 }
 
