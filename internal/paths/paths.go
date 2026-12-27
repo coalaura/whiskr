@@ -5,6 +5,5 @@ type Paths struct {
 	Settings         string
 	HuggingFaceCache string
 	Prompts          string
-	ProviderIcons    string
 	VocabularyCache  string
 }

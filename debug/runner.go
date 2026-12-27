@@ -36,7 +36,7 @@ func FindMissingLabLogos() error {
 			continue
 		}
 
-		path := filepath.Join("static", "public", "labs", fmt.Sprintf("%s.png", author))
+		path := filepath.Join("static", "public", "icons", fmt.Sprintf("%s.png", author))
 
 		_, err = os.Stat(path)
 		if os.IsNotExist(err) {

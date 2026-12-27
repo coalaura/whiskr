@@ -63,7 +63,7 @@ func TestLabIcons(t *testing.T) {
 		return
 	}
 
-	dir := filepath.Join("static", "public", "labs")
+	dir := filepath.Join("static", "public", "icons")
 
 	seen := make(map[string]struct{})
 

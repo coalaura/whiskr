@@ -16,11 +16,10 @@ func ResolvePaths() (Paths, error) {
 	data := filepath.Join(cwd, "data")
 
 	return Paths{
-		Config:           filepath.Join(data, "config.yml"),
+		Config:           filepath.Join(cwd, "config.yml"),
 		Settings:         filepath.Join(data, "settings.yml"),
 		HuggingFaceCache: filepath.Join(data, "huggingface.yml"),
-		Prompts:          filepath.Join(data, "prompts"),
-		ProviderIcons:    filepath.Join(data, "providers"),
+		Prompts:          filepath.Join(cwd, "prompts"),
 		VocabularyCache:  filepath.Join(data, "vocabulary.tiktoken"),
 	}, nil
 }

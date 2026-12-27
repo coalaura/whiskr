@@ -4799,7 +4799,7 @@ async function loadData() {
 		}
 
 		if (model.author) {
-			el.dataset.icon = `/labs/${model.author}.png`;
+			el.dataset.icon = `/icons/${model.author}.png`;
 		} else {
 			el.dataset.icon = `/huggingface.png`;
 		}
