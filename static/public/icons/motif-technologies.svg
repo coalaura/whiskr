@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<linearGradient id="v113b-1" x1="0" y1="1" x2="1" y2=".15"><stop offset="0" stop-color="#e6f0fa"/><stop offset="1" stop-color="#f9fafe"/></linearGradient><rect x="0" y="0" width="1024" height="1024" fill="url(#v113b-1)"/>
+<g transform="translate(-54.70578 -54.70578) scale(8.85478)"><path fill="#617ad6" d="M25 38H48Q51 38 54 42L85 86V44Q85 38 91 38H106V90H60L45 68V90H22V72Q22 66 28 66H44Z"/></g>
+</svg>

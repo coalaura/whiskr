@@ -374,5 +374,5 @@ func providerVariantName(name, tag string) string {
 func providerIconFilename(slug string) string {
 	slug = strings.Trim(providerIconNameRgx.ReplaceAllString(slug, "-"), "-")
 
-	return "icons/" + strings.ToLower(slug+".png")
+	return "icons/" + strings.ToLower(slug+".svg")
 }

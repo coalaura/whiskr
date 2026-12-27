@@ -1,9 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
-	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -70,7 +70,7 @@ func TestLabIcons(t *testing.T) {
 	for _, model := range list {
 		lab := model.Author
 
-		base := model.Author + ".png"
+		base := model.Author + ".svg"
 		icon := filepath.Join(dir, base)
 
 		if _, ok := seen[base]; ok {
@@ -88,7 +88,7 @@ func TestLabIcons(t *testing.T) {
 func checkIcon(t *testing.T, name, icon string) {
 	t.Helper()
 
-	file, err := os.Open(icon)
+	data, err := os.ReadFile(icon)
 	if err != nil {
 		if os.IsNotExist(err) {
 			err = errors.New("not found")
@@ -99,16 +99,17 @@ func checkIcon(t *testing.T, name, icon string) {
 		return
 	}
 
-	defer file.Close()
+	data = bytes.TrimSpace(data)
 
-	config, err := png.DecodeConfig(file)
-	if err != nil {
-		t.Errorf("%s (%s): %s", name, icon, err)
+	if !bytes.HasPrefix(data, []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">`)) {
+		t.Errorf("%s (%s): invalid svg prefix", name, icon)
 
 		return
 	}
 
-	if config.Width != 128 || config.Height != 128 {
-		t.Errorf("%s (%s): got %dx%d, want 128x128", name, icon, config.Width, config.Height)
+	if !bytes.HasSuffix(data, []byte("</svg>")) {
+		t.Errorf("%s (%s): invalid svg suffix", name, icon)
+
+		return
 	}
 }

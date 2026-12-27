@@ -4799,9 +4799,9 @@ async function loadData() {
 		}
 
 		if (model.author) {
-			el.dataset.icon = `/icons/${model.author}.png`;
+			el.dataset.icon = `/icons/${model.author}.svg`;
 		} else {
-			el.dataset.icon = `/huggingface.png`;
+			el.dataset.icon = `/huggingface.svg`;
 		}
 
 		const maxPrice = Math.max(model.pricing.input, model.pricing.output);
